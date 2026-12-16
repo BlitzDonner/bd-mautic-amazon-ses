@@ -176,6 +176,7 @@ pruefe(2 === count($history), 'Abruf: jede Meldung holt das Zertifikat neu (kein
 pruefe($vorher === glob(sys_get_temp_dir().'/sns-cert-*'), 'Abruf: keine Zertifikatsdatei in /tmp');
 pruefe([503, 0] === $aufruf(signiert($basis, '2', $pkey), TOPIC, $client([new GuzzleHttp\Exception\ConnectException('timeout', new GuzzleHttp\Psr7\Request('GET', CERT))])), 'Abruf-Timeout: 503');
 pruefe([503, 0] === $aufruf(signiert($basis, '2', $pkey), TOPIC, $client([new GuzzleHttp\Psr7\Response(500)])), 'Abruf Status 500: 503');
+pruefe([403, 0] === $aufruf(signiert($basis, '2', $pkey), TOPIC, $client([new GuzzleHttp\Psr7\Response(404)])), 'Abruf Status 404 (Zertifikat gibt es nicht): 403');
 pruefe([503, 0] === $aufruf(signiert($basis, '2', $pkey), TOPIC, $client([new GuzzleHttp\Psr7\Response(302, ['Location' => 'https://evil.example/c.pem'])])), 'Abruf Weiterleitung: 503, nicht gefolgt');
 pruefe([403, 0] === $aufruf(signiert($basis, '2', $pkey), TOPIC, $client([new GuzzleHttp\Psr7\Response(200, [], 'kein Zertifikat')])), 'Abruf liefert Unsinn: 403');
 $history = [];

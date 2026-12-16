@@ -111,12 +111,15 @@ class CallbackSubscriber implements EventSubscriberInterface
 
     /**
      * Zertifikat je Meldung laden (URL ist schon als AWS-URL geprüft). Bewusst ohne Cache: /tmp ist auf
-     * dem Hostpoint-Server mit fremden Kunden geteilt. Keine Weiterleitungen. Abruffehler = RuntimeException (503).
+     * dem Hostpoint-Server mit fremden Kunden geteilt. Keine Weiterleitungen. Abruffehler (5xx, Timeout) = RuntimeException (503), 4xx = ungültig (403).
      */
     protected function fetchCert(string $url): string
     {
         try {
             $response = $this->httpClient->get($url, ['timeout' => 5, 'allow_redirects' => false]);
+        } catch (\GuzzleHttp\Exception\ClientException $e) {
+            // 4xx: die (von aussen vorgegebene) Zertifikats-URL gibt es nicht, also keine gültige Meldung
+            throw new \InvalidArgumentException('Zertifikat nicht abrufbar: Status ' . $e->getResponse()->getStatusCode());
         } catch (TransferException $e) {
             throw new \RuntimeException('Zertifikatsabruf fehlgeschlagen: ' . $e->getMessage(), 0, $e);
         }
