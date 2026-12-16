@@ -11,5 +11,7 @@ return array(
     // Name des SES-Tenants; leer = ohne Tenant. In config/local.php überschreibbar.
     'parameters' => array(
         'amazon_ses_tenant' => '',
+        // B&D #CAG: erwartetes SNS-Topic (ARN); gesetzt = nur signierte Meldungen dieses Topics, leer = ungeprüft wie bisher.
+        'amazon_ses_sns_topic_arn' => '',
     ),
 );

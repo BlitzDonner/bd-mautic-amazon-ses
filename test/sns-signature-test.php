@@ -122,23 +122,25 @@ class TestLogger extends Psr\Log\AbstractLogger
 class TestSubscriber extends CallbackSubscriber
 {
     public int $bounces = 0;
-    public string $pem = '';
 
     protected function processBounce()
     {
         ++$this->bounces;
     }
-
-    protected function fetchCert(string $url): string
-    {
-        return $this->pem;
-    }
 }
 
 $callback = (new ReflectionClass(TransportCallback::class))->newInstanceWithoutConstructor();
-$aufruf = function (array $payload, ?string $topic) use ($callback, $pem): array {
+$history = [];
+$client = function (array $antworten) use (&$history): GuzzleHttp\Client {
+    $stack = GuzzleHttp\HandlerStack::create(new GuzzleHttp\Handler\MockHandler($antworten));
+    $stack->push(GuzzleHttp\Middleware::history($history));
+
+    return new GuzzleHttp\Client(['handler' => $stack]);
+};
+$cert = fn () => new GuzzleHttp\Psr7\Response(200, [], $pem);
+$aufruf = function (array $payload, ?string $topic, ?GuzzleHttp\Client $http = null) use ($callback, $client, $cert): array {
     $helper = new TestHelper(['mailer_dsn' => 'ses+api://K:S@default?region=eu-central-2', 'amazon_ses_sns_topic_arn' => $topic]);
-    $sub = new TestSubscriber($callback, $helper, new TestLogger(), new GuzzleHttp\Client(), new class implements Symfony\Contracts\Translation\TranslatorInterface {
+    $sub = new TestSubscriber($callback, $helper, new TestLogger(), $http ?? $client([$cert()]), new class implements Symfony\Contracts\Translation\TranslatorInterface {
         public function trans(string $id, array $parameters = [], ?string $domain = null, ?string $locale = null): string
         {
             return $id;
@@ -149,7 +151,6 @@ $aufruf = function (array $payload, ?string $topic) use ($callback, $pem): array
             return 'de';
         }
     });
-    $sub->pem = $pem;
     $ev = new TransportWebhookEvent(Request::create('/mailer/callback', 'POST', [], [], [], [], json_encode($payload)));
     $sub->processCallbackRequest($ev);
 
@@ -162,5 +163,23 @@ pruefe([403, 0] === $aufruf(signiert(['TopicArn' => 'arn:aws:sns:eu-central-2:11
 pruefe([200, 1] === $aufruf(signiert($basis, '2', $pkey), TOPIC), 'echte Meldung (v2): 200, Bounce verarbeitet');
 pruefe([200, 1] === $aufruf(signiert($basis, '1', $pkey), TOPIC), 'echte Meldung (v1): 200, Bounce verarbeitet');
 pruefe([200, 1] === $aufruf(['eventType' => 'Bounce', 'bounce' => ['bounceType' => 'Permanent']], null), 'ohne Topic-Konfiguration bleibt Raw wie bisher (200)');
+
+// Zertifikatsabruf: je Meldung, ohne Cache, ohne Weiterleitung; Abruffehler = 503, nicht 403
+$history = [];
+$vorher = glob(sys_get_temp_dir().'/sns-cert-*');
+pruefe([200, 1] === $aufruf(signiert($basis, '2', $pkey), TOPIC, $client([$cert()])), 'Abruf: Zertifikat per HTTP geholt, 200');
+pruefe(1 === count($history) && CERT === (string) $history[0]['request']->getUri() && false === $history[0]['options']['allow_redirects'], 'Abruf: genau ein Request an die SigningCertURL, allow_redirects=false');
+$history = [];
+$aufruf(signiert($basis, '2', $pkey), TOPIC, $client([$cert()]));
+$aufruf(signiert($basis, '2', $pkey), TOPIC, $client([$cert()]));
+pruefe(2 === count($history), 'Abruf: jede Meldung holt das Zertifikat neu (kein Cache)');
+pruefe($vorher === glob(sys_get_temp_dir().'/sns-cert-*'), 'Abruf: keine Zertifikatsdatei in /tmp');
+pruefe([503, 0] === $aufruf(signiert($basis, '2', $pkey), TOPIC, $client([new GuzzleHttp\Exception\ConnectException('timeout', new GuzzleHttp\Psr7\Request('GET', CERT))])), 'Abruf-Timeout: 503');
+pruefe([503, 0] === $aufruf(signiert($basis, '2', $pkey), TOPIC, $client([new GuzzleHttp\Psr7\Response(500)])), 'Abruf Status 500: 503');
+pruefe([503, 0] === $aufruf(signiert($basis, '2', $pkey), TOPIC, $client([new GuzzleHttp\Psr7\Response(302, ['Location' => 'https://evil.example/c.pem'])])), 'Abruf Weiterleitung: 503, nicht gefolgt');
+pruefe([403, 0] === $aufruf(signiert($basis, '2', $pkey), TOPIC, $client([new GuzzleHttp\Psr7\Response(200, [], 'kein Zertifikat')])), 'Abruf liefert Unsinn: 403');
+$history = [];
+$r = $aufruf(['Type' => 'SubscriptionConfirmation', 'SubscribeURL' => 'https://evil.example/?Action=ConfirmSubscription'], null, $client([]));
+pruefe(400 === $r[0] && 0 === count($history), 'SubscribeURL fremd, auch ohne Topic-Konfiguration: 400, kein Abruf');
 
 exit(empty($GLOBALS['fehler']) ? 0 : 1);

@@ -15,5 +15,5 @@ Fork von kuzmany/mautic-amazon-ses (GPL-3.0) für Mautic 7: SES als Mailer (`ses
 
 ## Stand
 - 16.12.2026 (#CAF): Bounce-Test belegt, Callback verarbeitet Raw-Meldungen (DNC nach 1 s).
-- 16.12.2026 (#CAG): Signaturprüfung im Repo, **nicht deployt**. Sie braucht ein Abo ohne Raw delivery (Entscheid Max offen) und den Parameter `amazon_ses_sns_topic_arn`. Ohne Parameter unverändert (ungeprüft).
+- 16.12.2026 (#CAG): Signaturprüfung im Callback (Zertifikat je Meldung geholt, bewusst ohne Cache wegen geteiltem /tmp; Abruffehler 503, ungültige Signatur 403). Braucht Abo ohne Raw delivery und Parameter `amazon_ses_sns_topic_arn`; ohne Parameter unverändert (ungeprüft).
 - Entscheid: Signatur beweist nur "von SNS"; erst die TopicArn-Prüfung macht sie wirksam, darum beides zusammen.

@@ -10,7 +10,7 @@ namespace MauticPlugin\AmazonSESBundle\Services\AmazonSES;
  */
 class SnsSignature
 {
-    public const HOST_PATTERN = '/^sns\.[a-z0-9-]{3,}\.amazonaws\.com(\.cn)?$/';
+    public const HOST_PATTERN = '/^sns\.[a-z0-9-]{3,}\.amazonaws\.com(\.cn)?\z/';
 
     /** Felder des kanonischen Strings je Type, in dieser Reihenfolge. */
     private const SIGNED_FIELDS = [

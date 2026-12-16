@@ -64,9 +64,14 @@ class CallbackSubscriber implements EventSubscriberInterface
         if ($topic) {
             try {
                 $this->verifySns((string) $topic);
-            } catch (\Throwable $e) {
+            } catch (\InvalidArgumentException $e) {
                 $this->logger->error('AmazonCallback abgewiesen: ' . $e->getMessage());
                 $this->webhookEvent->setResponse(new Response('Forbidden', Response::HTTP_FORBIDDEN));
+                return;
+            } catch (\Throwable $e) {
+                // Abruf des Zertifikats gescheitert: SNS soll es später erneut senden
+                $this->logger->error('AmazonCallback nicht prüfbar: ' . $e->getMessage());
+                $this->webhookEvent->setResponse(new Response('Unavailable', Response::HTTP_SERVICE_UNAVAILABLE));
                 return;
             }
         } else {
@@ -96,9 +101,6 @@ class CallbackSubscriber implements EventSubscriberInterface
         if (($this->payload['TopicArn'] ?? '') !== $expectedTopic) {
             throw new \InvalidArgumentException('TopicArn nicht erwartet');
         }
-        if (isset($this->payload['SubscribeURL'])) {
-            SnsSignature::assertAwsUrl($this->payload['SubscribeURL']);
-        }
         if ('Notification' === $this->payload['Type']) {
             $inner = json_decode((string) ($this->payload['Message'] ?? ''), true);
             if (is_array($inner) && $this->arrayKeysExists(['eventType', 'notificationType'], $inner)) {
@@ -107,19 +109,22 @@ class CallbackSubscriber implements EventSubscriberInterface
         }
     }
 
-    /** Zertifikat laden, nach Ablage in der Temp-Datei zwischenspeichern (URL ist schon als AWS-URL geprüft). */
+    /**
+     * Zertifikat je Meldung laden (URL ist schon als AWS-URL geprüft). Bewusst ohne Cache: /tmp ist auf
+     * dem Hostpoint-Server mit fremden Kunden geteilt. Keine Weiterleitungen. Abruffehler = RuntimeException (503).
+     */
     protected function fetchCert(string $url): string
     {
-        $file = sys_get_temp_dir() . '/sns-cert-' . hash('sha256', $url) . '.pem';
-        if (is_file($file) && filemtime($file) > time() - 86400) {
-            return (string) file_get_contents($file);
+        try {
+            $response = $this->httpClient->get($url, ['timeout' => 5, 'allow_redirects' => false]);
+        } catch (TransferException $e) {
+            throw new \RuntimeException('Zertifikatsabruf fehlgeschlagen: ' . $e->getMessage(), 0, $e);
         }
-        $pem = (string) $this->httpClient->get($url, ['timeout' => 5])->getBody();
-        if (str_contains($pem, 'BEGIN CERTIFICATE')) {
-            file_put_contents($file, $pem);
+        if (Response::HTTP_OK !== $response->getStatusCode()) {
+            throw new \RuntimeException('Zertifikatsabruf: Status ' . $response->getStatusCode());
         }
 
-        return $pem;
+        return (string) $response->getBody();
     }
 
     /**
@@ -280,6 +285,7 @@ class CallbackSubscriber implements EventSubscriberInterface
             $this->logger->error($message);
             throw new BadRequestHttpException($message);
         }
+        SnsSignature::assertAwsUrl((string) $this->payload['SubscribeURL']); // B&D #CAG: immer, auch ohne Topic-Konfiguration
         // Confirm Amazon SNS subscription by calling back the SubscribeURL from the playload
         try {
             $response = $this->httpClient->get($this->payload['SubscribeURL']);
