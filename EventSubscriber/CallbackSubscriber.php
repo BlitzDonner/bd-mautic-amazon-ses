@@ -21,6 +21,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 use MauticPlugin\AmazonSESBundle\Services\AmazonSES\BouncedEmail;
 use MauticPlugin\AmazonSESBundle\Services\AmazonSES\ComplaintEmail;
+use MauticPlugin\AmazonSESBundle\Services\AmazonSES\SnsSignature;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
 class CallbackSubscriber implements EventSubscriberInterface
@@ -57,6 +58,20 @@ class CallbackSubscriber implements EventSubscriberInterface
         if (!$this->validateCallbackRequest()) {
             return;
         }
+
+        // B&D 16.12.2026 (#CAG): mit konfiguriertem Topic (amazon_ses_sns_topic_arn in local.php) nur signierte Meldungen
+        $topic = $this->coreParametersHelper->get('amazon_ses_sns_topic_arn');
+        if ($topic) {
+            try {
+                $this->verifySns((string) $topic);
+            } catch (\Throwable $e) {
+                $this->logger->error('AmazonCallback abgewiesen: ' . $e->getMessage());
+                $this->webhookEvent->setResponse(new Response('Forbidden', Response::HTTP_FORBIDDEN));
+                return;
+            }
+        } else {
+            $this->logger->warning('AmazonCallback: amazon_ses_sns_topic_arn fehlt, SNS-Signatur wird nicht geprüft');
+        }
         $type = $this->parseType();
 
         try {
@@ -69,6 +84,42 @@ class CallbackSubscriber implements EventSubscriberInterface
         }
 
         $this->webhookEvent->setResponse(new Response("Callback processed: $type"));
+    }
+
+    /**
+     * Signatur, Topic und (bei Bestätigungen) SubscribeURL prüfen. Bei Type=Notification wird der
+     * Inhalt von Message (das SES-Ereignis) zur Nutzlast. Wirft bei jeder Abweichung.
+     */
+    protected function verifySns(string $expectedTopic): void
+    {
+        (new SnsSignature($this->fetchCert(...)))->validate($this->payload);
+        if (($this->payload['TopicArn'] ?? '') !== $expectedTopic) {
+            throw new \InvalidArgumentException('TopicArn nicht erwartet');
+        }
+        if (isset($this->payload['SubscribeURL'])) {
+            SnsSignature::assertAwsUrl($this->payload['SubscribeURL']);
+        }
+        if ('Notification' === $this->payload['Type']) {
+            $inner = json_decode((string) ($this->payload['Message'] ?? ''), true);
+            if (is_array($inner) && $this->arrayKeysExists(['eventType', 'notificationType'], $inner)) {
+                $this->payload = $inner;
+            }
+        }
+    }
+
+    /** Zertifikat laden, nach Ablage in der Temp-Datei zwischenspeichern (URL ist schon als AWS-URL geprüft). */
+    protected function fetchCert(string $url): string
+    {
+        $file = sys_get_temp_dir() . '/sns-cert-' . hash('sha256', $url) . '.pem';
+        if (is_file($file) && filemtime($file) > time() - 86400) {
+            return (string) file_get_contents($file);
+        }
+        $pem = (string) $this->httpClient->get($url, ['timeout' => 5])->getBody();
+        if (str_contains($pem, 'BEGIN CERTIFICATE')) {
+            file_put_contents($file, $pem);
+        }
+
+        return $pem;
     }
 
     /**

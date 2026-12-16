@@ -76,5 +76,5 @@ Abzweigung von kuzmany/mautic-amazon-ses (GPL-3.0-or-later), gepflegt von Blitz 
 
 - Mautic 7: `CallbackSubscriber` nutzt `getContentTypeFormat()`; `BouncedEmail`, `BouncedEmailRecipient` und `ComplaintEmail` sind eigenständig (Paket `teknasyon-teknoloji/aws-ses-notification` entfällt).
 - SES-Tenant: `Mailer/TenantSesTransportFactory` dekoriert `mailer.transport_factory.amazon`; `ses+api` sendet mit `TenantName`. Tenant-Name aus dem Kopffeld `X-SES-TENANT` (wird entfernt), sonst aus dem Parameter `amazon_ses_tenant` in `config/local.php`; beides leer = ohne Tenant. IAM-Bedingung `ses:TenantName` erzwingt den Tenant auf AWS-Seite.
-- SNS-Abo mit `RawMessageDelivery=true`. Der Callback prüft die SNS-Signatur nicht (wie im Original).
-- Tests: `php test/tenant-test.php <mautic-wurzel>`; Versandtest nur an eigene Adresse oder `success@`/`bounce@simulator.amazonses.com`: `test/sendetest-tenant.php`.
+- SNS-Signaturprüfung (16.12.2026): Ist in `config/local.php` `amazon_ses_sns_topic_arn` gesetzt, nimmt der Callback nur von AWS signierte Meldungen (SignatureVersion 1 und 2, Zertifikat nur von `sns.<region>.amazonaws.com`) für genau dieses Topic an, sonst 403. Das braucht ein SNS-Abo mit `RawMessageDelivery=false` (Raw delivery trägt keine Signatur). Ohne den Parameter bleibt das alte Verhalten (ungeprüft, Raw) mit Warnung im Log.
+- Tests: `php test/tenant-test.php <mautic-wurzel>`, `php test/sns-signature-test.php <mautic-wurzel>`; Versandtest nur an eigene Adresse oder `success@`/`bounce@simulator.amazonses.com`: `test/sendetest-tenant.php`.

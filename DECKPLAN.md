@@ -1,0 +1,19 @@
+# Deckplan bd-mautic-amazon-ses
+
+Fork von kuzmany/mautic-amazon-ses (GPL-3.0) für Mautic 7: SES als Mailer (`ses+api`, mit SES-Tenant) und SNS-Callback für Bounces/Complaints. Gepflegt von B&D.
+
+## Wo was
+- `EventSubscriber/CallbackSubscriber.php`: SNS-Callback `/mailer/callback`. Bounce setzt DNC (reason 2), Complaint reason 1.
+- `Services/AmazonSES/SnsSignature.php`: SNS-Signaturprüfung (v1/v2, Zertifikat nur von `sns.<region>.amazonaws.com`).
+- `Mailer/Tenant*`: sendet mit `TenantName` (Parameter `amazon_ses_tenant` in local.php oder Header `X-SES-TENANT`).
+- `test/`: `tenant-test.php`, `sns-signature-test.php` (offline, brauchen vendor/ von Mautic, php läuft auf dem Server, nicht lokal), `sendetest-*.php` (Versand über Simulator, nur auf dem Server).
+
+## Betrieb
+- bd-mautic: `~/www/mautic.blitzdonner.ch/plugins/AmazonSESBundle` auf Hostpoint (`ssh hostpoint-blitzdonner`), Tenant `bd-mautic`, Config-Set `blitzdonner`, SNS-Thema `ses-bd-mautic-events` (eu-central-2). Cache leeren: `php -d memory_limit=1G bin/console cache:clear`.
+- Weitere Installation: The Lab Hotel (Tenant `thelabhotel`).
+- Bounce-Test: `php ~/bd-ses-test/sendetest-simulator-bd.php <wurzel> web@blitzdonner.ch blitzdonner "Blitz & Donner"` (Kontakt bounce@simulator wird angelegt und gelöscht).
+
+## Stand
+- 16.12.2026 (#CAF): Bounce-Test belegt, Callback verarbeitet Raw-Meldungen (DNC nach 1 s).
+- 16.12.2026 (#CAG): Signaturprüfung im Repo, **nicht deployt**. Sie braucht ein Abo ohne Raw delivery (Entscheid Max offen) und den Parameter `amazon_ses_sns_topic_arn`. Ohne Parameter unverändert (ungeprüft).
+- Entscheid: Signatur beweist nur "von SNS"; erst die TopicArn-Prüfung macht sie wirksam, darum beides zusammen.
