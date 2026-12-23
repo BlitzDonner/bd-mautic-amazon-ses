@@ -11,6 +11,8 @@ Fork von kuzmany/mautic-amazon-ses (GPL-3.0) für Mautic 7: SES als Mailer (`ses
 ## Betrieb
 - bd-mautic: `~/www/mautic.blitzdonner.ch/plugins/AmazonSESBundle` auf Hostpoint (`ssh hostpoint-blitzdonner`), Tenant `bd-mautic`, Config-Set `blitzdonner`, SNS-Thema `ses-bd-mautic-events` (eu-central-2). Cache leeren: `php -d memory_limit=1G bin/console cache:clear`.
 - Weitere Installation: The Lab Hotel (Tenant `thelabhotel`).
+- RELL und Varellion (`ssh hostpoint-varellion`, `~/www/mautic.rell.ch`, `~/www/mautic.varellion.ch`): Tenant, Config-Set, SNS-Thema `ses-<name>-events`, IAM `ses-<name>-mautic-zuerich`, je seit 23.12.2026.
+- **Umstieg von etailors `AmazonSesBundle`:** Die Datenbank vergleicht Bundle-Namen ohne Gross/Klein; `plugins:reload` scheitert mit «Duplicate entry … unique_bundle». Vorher die Zeile in `plugins` auf `AmazonSESBundle` umbenennen, den alten Ordner aus `plugins/` nehmen. Rückweg: ganze Zeile zurücksetzen. Je Installation `~/sicherungen/2026-12-23_csg-ses-<name>/RUECKWEG.txt`.
 - Bounce-Test: `php ~/bd-ses-test/sendetest-simulator-bd.php <wurzel> web@blitzdonner.ch blitzdonner "Blitz & Donner"` (Kontakt bounce@simulator wird angelegt und gelöscht).
 
 ## Stand
